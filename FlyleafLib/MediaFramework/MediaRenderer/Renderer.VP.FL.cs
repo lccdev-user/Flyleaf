@@ -311,6 +311,33 @@ public unsafe partial class Renderer
 
         FLSubsRender();
     }
+    /// <summary>
+    /// Puts back all the pipeline state the Flyleaf shader path sets once and then relies on, after a
+    /// pass on this context that drew with its own (the zoom overview's minimap). Left as that pass
+    /// left it, the next frame is drawn with the wrong shaders and constants: a red picture.
+    /// </summary>
+    /// <remarks>Call on the render thread, inside the render loop's lock.</remarks>
+    internal void RestoreFLPipelineState()
+    {
+        if (Disposed || VideoProcessor == VideoProcessors.D3D11)
+            return;
+
+        context.IASetVertexBuffer       (0, vertexBuffer, sizeof(float) * 5);
+        context.IASetInputLayout        (inputLayout);
+        context.IASetPrimitiveTopology  (PrimitiveTopology.TriangleList);
+        context.PSSetConstantBuffer     (0, psBuffer);
+        context.PSSetConstantBuffer     (1, panoBuffer);
+        context.VSSetConstantBuffer     (0, vsBuffer);
+        context.PSSetSampler            (0, samplerLinear);
+        context.RSSetState              (ucfg.hflip || vflip ? rsStateHVFlip : null);
+        context.OMSetBlendState         (null);
+
+        if (fisheyeBuffer != null)
+            context.PSSetConstantBuffer (2, fisheyeBuffer);
+
+        RestoreMainPipeline();
+    }
+
     void FLRender(ID3D11ShaderResourceView[] srvs, ID3D11RenderTargetView rtv, Viewport view)
     {
         context.OMSetRenderTargets(rtv);

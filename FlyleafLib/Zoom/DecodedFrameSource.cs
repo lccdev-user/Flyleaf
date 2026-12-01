@@ -45,6 +45,7 @@ namespace FlyleafLib.Zoom
 
         // BGRA Target texture
         private ID3D11Texture2D  _convertedTex;
+        private ID3D11RenderTargetView _convertedRtv;
         private int              _convertedW, _convertedH;
         private bool             _vpReady;
 
@@ -109,6 +110,8 @@ namespace FlyleafLib.Zoom
                 _vpOutputView = null;
                 FrameSrv?.Dispose();
                 FrameSrv = null;
+                _convertedRtv?.Dispose();
+                _convertedRtv = null;
                 _convertedTex?.Dispose();
                 _convertedTex = null;
 
@@ -171,10 +174,10 @@ namespace FlyleafLib.Zoom
                 {
                     var desc = srcTex.Description;
 
-                    // Ensure that the format is BGRA (SW frames in FlyleafLib)
+                    // A BGRA frame is copied as it is; anything else is drawn by the renderer's shaders.
                     if (desc.Format != Format.B8G8R8A8_UNorm
                         && desc.Format != Format.B8G8R8A8_UNorm_SRgb)
-                        return false;
+                        return RenderConverted(frame);
 
                     EnsureConvertedTex((int)desc.Width, (int)desc.Height);
                     if (_convertedTex == null) return false;
@@ -188,6 +191,30 @@ namespace FlyleafLib.Zoom
             return true;
         }
 
+        /// <summary>
+        /// Software decoded video comes as separate planes (YUV) or as RGBA, which the overview cannot
+        /// sample as it stands; the renderer draws it into the BGRA texture with the same conversion it
+        /// uses on screen.
+        /// </summary>
+        private bool RenderConverted(VideoFrame frame)
+        {
+            if (_parentRenderer is null) return false;
+
+            int w = (int)_parentRenderer.VisibleWidth;
+            int h = (int)_parentRenderer.VisibleHeight;
+            if (w == 0 || h == 0) return false;
+
+            EnsureConvertedTex(w, h);
+            if (_convertedRtv == null) return false;
+
+            if (!_parentRenderer.RenderFrameInto(frame, _convertedRtv, new Viewport(w, h)))
+                return false;
+
+            RefreshSrv();
+            HasValidFrame = true;
+            return true;
+        }
+
         // Ensure BGRA target texture
         private void EnsureConvertedTex(int w, int h)
         {
@@ -195,6 +222,7 @@ namespace FlyleafLib.Zoom
 
             _vpOutputView?.Dispose();   _vpOutputView   = null;
             FrameSrv?.Dispose();        FrameSrv        = null;
+            _convertedRtv?.Dispose();   _convertedRtv   = null;
             _convertedTex?.Dispose();   _convertedTex   = null;
             _vpReady = false;
 
@@ -219,6 +247,9 @@ namespace FlyleafLib.Zoom
                 ViewDimension = ShaderResourceViewDimension.Texture2D,
                 Texture2D = new Texture2DShaderResourceView { MipLevels = 1 }
             });
+
+            // Target for frames the renderer has to convert first.
+            _convertedRtv = _device.CreateRenderTargetView(_convertedTex);
 
             _convertedW = w;
             _convertedH = h;
@@ -319,6 +350,7 @@ namespace FlyleafLib.Zoom
             _videoContext?.Dispose();
             _videoDevice?.Dispose();
             FrameSrv?.Dispose();
+            _convertedRtv?.Dispose();
             _convertedTex?.Dispose();
         }
     }
