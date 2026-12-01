@@ -953,7 +953,15 @@ public unsafe class VideoDecoder : DecoderBase
                             av_packet_free(&packet);
                             curReverseVideoPackets[curReversePacketPos - 1] = 0;
 
-                            // Same renderer setup RecvAVFrame does, needed if reverse starts cold.
+                            // Same renderer setup RecvAVFrame does, needed if reverse starts cold or
+                            // the picture size changes mid stream; frames of another size than the
+                            // renderer was set up for fail to fill and are lost.
+                            if ((frame->height != curFrameHeight || frame->width != curFrameWidth) && filledFromCodec)
+                            {
+                                filledFromCodec = false;
+                                Log.Warn($"Codec changed {curFrameWidth}x{curFrameHeight} => {frame->width}x{frame->height} (reverse)");
+                            }
+
                             if (!filledFromCodec)
                                 FillFromCodec(frame);
 

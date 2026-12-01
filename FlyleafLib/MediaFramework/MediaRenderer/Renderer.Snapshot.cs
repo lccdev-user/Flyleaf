@@ -95,6 +95,22 @@ public unsafe partial class Renderer
         return true;
     }
 
+    /// <summary>
+    /// Draws a frame prepared for Flyleaf's own pixel shaders into a BGRA target, with neither zoom
+    /// nor pan applied, the way a snapshot is drawn. For the zoom overview, whose frames otherwise only
+    /// come as a single BGRA texture: software decoded video arrives as separate planes.
+    /// </summary>
+    /// <remarks>Call on the render thread, inside the render loop's lock.</remarks>
+    internal bool RenderFrameInto(VideoFrame frame, ID3D11RenderTargetView rtv, Viewport view)
+    {
+        if (Disposed || VideoProcessor == VideoProcessors.D3D11 || frame?.SRV == null)
+            return false;
+
+        FLRender(frame.SRV, rtv, view);
+        context.RSSetViewport(Viewport);
+        return true;
+    }
+
     public Bitmap TakeSnapshot(uint width = 0, uint height = 0)
     {
         try

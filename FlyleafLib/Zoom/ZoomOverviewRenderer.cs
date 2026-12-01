@@ -220,6 +220,9 @@ float4 main(PSIn i) : SV_TARGET
                 _context.OMSetRenderTargets((ID3D11RenderTargetView)null);
                 _context.PSSetShaderResource(0, null);
 
+                // The player draws software decoded video on this same context with its own shaders.
+                _player.Renderer.RestoreFLPipelineState();
+
                 // Still under the lock: the texture cannot be recreated or disposed under the consumer.
                 return consume(_minimapTex);
             }
