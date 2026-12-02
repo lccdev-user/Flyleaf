@@ -215,6 +215,9 @@ public unsafe partial class Renderer
                 }
 
                 Frames.SetRendererFrame(frame);
+
+                // The zoom overview follows playback too, not only paused and scrolled frames.
+                RenderChild?.Invoke(frame);
             }
 
             FramePresented?.Invoke(frame);
