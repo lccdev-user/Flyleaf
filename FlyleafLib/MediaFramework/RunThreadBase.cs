@@ -79,6 +79,8 @@ public abstract class RunThreadBase : NotifyPropertyChanged
                 }
             }
 
+            EndLeftoverThread();
+
             lock (lockStatus)
             {
                 if (Disposed) return;
@@ -117,10 +119,24 @@ public abstract class RunThreadBase : NotifyPropertyChanged
     {
         lock (lockActions)
         {
+            bool leftover;
             lock (lockStatus)
             {
                 PauseOnQueueFull = false;
 
+                if (Disposed || thread == null || !thread.IsAlive || Status == Status.Stopping) return;
+                leftover = Status == Status.Stopped || Status == Status.Ended;
+            }
+
+            // Outside lockStatus: the thread takes it on its way out.
+            if (leftover)
+            {
+                EndLeftoverThread();
+                return;
+            }
+
+            lock (lockStatus)
+            {
                 if (Disposed || thread == null || !thread.IsAlive || Status == Status.Stopping || Status == Status.Stopped || Status == Status.Ended) return;
                 if (Status == Status.Pausing) while (Status != Status.Pausing) Thread.Sleep(3);
                 Status = Status.Stopping;
@@ -129,6 +145,50 @@ public abstract class RunThreadBase : NotifyPropertyChanged
 
             while (Status == Status.Stopping && thread != null && thread.IsAlive) Thread.Sleep(5);
         }
+    }
+
+    /// <summary>
+    /// Ends a thread that is still alive although its status says Stopped or Ended. A status set from
+    /// outside while the thread waits paused (e.g. a seek decoding on its own thread reaches the end of
+    /// the codec) leaves it waiting for a signal nobody sends: Stop() and Pause() then return at once,
+    /// and Start() skips it as running, so no frame ever comes again. Ended is kept, as it is true.
+    /// Call with lockActions held and lockStatus free, as the thread takes it on its way out.
+    /// </summary>
+    void EndLeftoverThread()
+    {
+        Thread leftover;
+        lock (lockStatus)
+        {
+            if (thread == null || !thread.IsAlive || (Status != Status.Stopped && Status != Status.Ended))
+                return;
+
+            leftover = thread;
+        }
+
+        // A thread that has just ended its loop is on its way out and sets the status itself.
+        if (leftover.Join(20))
+            return;
+
+        bool ended;
+        lock (lockStatus)
+        {
+            if (thread != leftover || !leftover.IsAlive || (Status != Status.Stopped && Status != Status.Ended))
+                return;
+
+            ended = Status == Status.Ended;
+            if (CanWarn) Log.Warn($"Ending a thread still alive while {Status}");
+            Status = Status.Stopping;
+            threadARE.Set();
+        }
+
+        // A paused thread wakes at once; the limit only guards against one held up elsewhere.
+        if (!leftover.Join(1000))
+        {
+            if (CanWarn) Log.Warn("Thread still alive after being told to stop");
+            return;
+        }
+
+        Status = ended ? Status.Ended : Status.Stopped;
     }
 
     protected void Run()
